@@ -1,5 +1,5 @@
 import React from 'react';
-import { createLead, getActiveLeads, updateLeadById } from './shared/leadsService';
+import { createLead, getAllLeads, updateLeadById } from './shared/leadsService';
 
 type Lead = {
   id: string;
@@ -11,6 +11,65 @@ type Lead = {
 };
 
 const STATUS_OPTIONS: Lead['status'][] = ['New', 'Needs Callback', 'Contacted', 'Closed'];
+const baseTableCellStyle: React.CSSProperties = {
+  textAlign: 'left',
+  padding: '12px 14px',
+  fontSize: 14,
+  color: '#111827',
+  borderBottom: '1px solid #E5E7EB',
+  verticalAlign: 'middle',
+};
+const tableHeaderCellStyle: React.CSSProperties = {
+  ...baseTableCellStyle,
+  fontSize: 12,
+  fontWeight: 700,
+  color: '#374151',
+  textTransform: 'uppercase',
+  letterSpacing: 0.3,
+  borderBottom: '1px solid #D1D5DB',
+  backgroundColor: '#F9FAFB',
+};
+const sectionCardStyle: React.CSSProperties = {
+  border: '1px solid #E5E7EB',
+  borderRadius: 10,
+  backgroundColor: '#FFFFFF',
+  overflow: 'hidden',
+};
+const compactButtonStyle: React.CSSProperties = {
+  height: 28,
+  padding: '0 10px',
+  borderRadius: 6,
+  border: '1px solid #D1D5DB',
+  backgroundColor: '#F9FAFB',
+  color: '#111827',
+  fontSize: 12,
+  fontWeight: 600,
+  cursor: 'pointer',
+  whiteSpace: 'nowrap',
+};
+
+const statusBadgeStyles: Record<Lead['status'], React.CSSProperties> = {
+  New: {
+    backgroundColor: '#E2E8F0',
+    color: '#334155',
+    border: '1px solid #CBD5E1',
+  },
+  'Needs Callback': {
+    backgroundColor: '#F59E0B',
+    color: '#FFFFFF',
+    border: '1px solid #D97706',
+  },
+  Contacted: {
+    backgroundColor: '#DCFCE7',
+    color: '#166534',
+    border: '1px solid #86EFAC',
+  },
+  Closed: {
+    backgroundColor: '#E5E7EB',
+    color: '#4B5563',
+    border: '1px solid #D1D5DB',
+  },
+};
 
 export default function WebApp() {
   const [view, setView] = React.useState<'queue' | 'add'>('queue');
@@ -53,18 +112,12 @@ export default function WebApp() {
     setLoading(true);
     setMessage('');
     try {
-      const { data, error } = await getActiveLeads();
+      const { data, error } = await getAllLeads();
       if (error) {
         setMessage(error.message);
         return;
       }
-      const rows = ((data ?? []) as Lead[]).sort((a, b) => {
-        // Keep same active queue ordering as mobile.
-        const aPos = a.queue_position ?? Number.MAX_SAFE_INTEGER;
-        const bPos = b.queue_position ?? Number.MAX_SAFE_INTEGER;
-        return aPos - bPos;
-      });
-      setLeads(rows);
+      setLeads((data ?? []) as Lead[]);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Failed to load leads');
     } finally {
@@ -134,106 +187,228 @@ export default function WebApp() {
   };
 
   const onComplete = async (leadId: string) => {
+    void onStatusChange(leadId, 'Closed');
+  };
+
+  const onReopen = async (leadId: string) => {
     setMessage('');
-    const { error } = await updateLeadById(leadId, { status: 'Closed' });
+    const previous = leads;
+    setLeads((current) =>
+      current.map((lead) => (lead.id === leadId ? { ...lead, status: 'Contacted' } : lead))
+    );
+    const { error } = await updateLeadById(leadId, { status: 'Contacted' });
     if (error) {
+      setLeads(previous);
       setMessage(error.message);
       return;
     }
-    await loadLeads();
+    void loadLeads();
   };
 
+  const activeLeads = React.useMemo(
+    () =>
+      leads
+        .filter((lead) => lead.status !== 'Closed')
+        .sort((a, b) => (a.queue_position ?? Number.MAX_SAFE_INTEGER) - (b.queue_position ?? Number.MAX_SAFE_INTEGER)),
+    [leads]
+  );
+  const completedLeads = React.useMemo(
+    () =>
+      leads
+        .filter((lead) => lead.status === 'Closed')
+        .sort((a, b) => (new Date(b.created_at ?? 0).getTime() - new Date(a.created_at ?? 0).getTime())),
+    [leads]
+  );
+
   return (
-    <div style={{ fontFamily: 'system-ui, sans-serif', padding: 20, maxWidth: 980, margin: '0 auto' }}>
-      <h1 style={{ marginBottom: 12 }}>LeadTree Desktop</h1>
+    <div style={{ fontFamily: 'Inter, system-ui, sans-serif', padding: 24, maxWidth: 1080, margin: '0 auto', color: '#111827' }}>
+      <h1 style={{ marginBottom: 14, fontSize: 28, fontWeight: 700 }}>LeadTree Desktop</h1>
       <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-        <button onClick={() => setView('queue')}>Lead Queue</button>
-        <button onClick={() => setView('add')}>Add Lead</button>
-        <button onClick={() => void loadLeads()}>Refresh</button>
+        <button onClick={() => setView('queue')} style={compactButtonStyle}>
+          Lead Queue
+        </button>
+        <button onClick={() => setView('add')} style={compactButtonStyle}>
+          Add Lead
+        </button>
+        <button onClick={() => void loadLeads()} style={compactButtonStyle}>
+          Refresh
+        </button>
       </div>
 
-      {message ? <div style={{ marginBottom: 12, color: '#b91c1c' }}>{message}</div> : null}
+      {message ? <div style={{ marginBottom: 12, color: '#B91C1C', fontSize: 13 }}>{message}</div> : null}
 
       {view === 'queue' ? (
         loading ? (
           <div>Loading leads...</div>
         ) : (
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead>
-              <tr>
-                <th style={{ textAlign: 'left', borderBottom: '1px solid #ddd', padding: 8 }}>Name</th>
-                <th style={{ textAlign: 'left', borderBottom: '1px solid #ddd', padding: 8 }}>Phone</th>
-                <th style={{ textAlign: 'left', borderBottom: '1px solid #ddd', padding: 8 }}>Status</th>
-                <th style={{ textAlign: 'left', borderBottom: '1px solid #ddd', padding: 8 }}>Created</th>
-                <th style={{ textAlign: 'left', borderBottom: '1px solid #ddd', padding: 8 }}>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {leads.map((lead) => (
-                <tr key={lead.id}>
-                  <td style={{ borderBottom: '1px solid #eee', padding: 8 }}>{lead.name}</td>
-                  <td style={{ borderBottom: '1px solid #eee', padding: 8 }}>{lead.phone}</td>
-                  <td style={{ borderBottom: '1px solid #eee', padding: 8 }}>
-                    <span
-                      style={{
-                        display: 'inline-block',
-                        marginRight: 8,
-                        padding: '2px 8px',
-                        borderRadius: 999,
-                        fontSize: 12,
-                        fontWeight: 700,
-                        backgroundColor: lead.status === 'Needs Callback' ? '#F97316' : '#E5E7EB',
-                        color: lead.status === 'Needs Callback' ? '#FFFFFF' : '#111827',
-                      }}
-                    >
-                      {lead.status}
-                    </span>
-                    <select
-                      value={lead.status}
-                      onChange={(e) => void onStatusChange(lead.id, e.target.value as Lead['status'])}
-                    >
-                      {STATUS_OPTIONS.map((status) => (
-                        <option key={status} value={status}>
-                          {status}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                  <td style={{ borderBottom: '1px solid #eee', padding: 8 }}>{formatRelativeTime(lead.created_at)}</td>
-                  <td style={{ borderBottom: '1px solid #eee', padding: 8 }}>
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      <button onClick={() => void onStatusChange(lead.id, 'Contacted')}>Contacted</button>
-                      <button onClick={() => void onStatusChange(lead.id, 'Needs Callback')}>Needs Callback</button>
-                      <button onClick={() => void onComplete(lead.id)}>Closed</button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <>
+            <h2 style={{ marginTop: 4, marginBottom: 10, fontSize: 19, fontWeight: 700, color: '#111827' }}>Active Leads</h2>
+            <div style={{ ...sectionCardStyle, marginBottom: 22 }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                <thead>
+                  <tr>
+                    <th style={{ ...tableHeaderCellStyle, width: '24%' }}>Name</th>
+                    <th style={{ ...tableHeaderCellStyle, width: '20%' }}>Phone</th>
+                    <th style={{ ...tableHeaderCellStyle, width: '30%' }}>Status</th>
+                    <th style={{ ...tableHeaderCellStyle, width: '13%' }}>Created</th>
+                    <th style={{ ...tableHeaderCellStyle, width: '13%' }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {activeLeads.map((lead) => (
+                    <tr key={lead.id}>
+                      <td style={baseTableCellStyle}>{lead.name}</td>
+                      <td style={baseTableCellStyle}>{lead.phone}</td>
+                      <td style={baseTableCellStyle}>
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            minWidth: 108,
+                            marginRight: 8,
+                            padding: '2px 8px',
+                            borderRadius: 999,
+                            fontSize: 12,
+                            fontWeight: 700,
+                            ...statusBadgeStyles[lead.status],
+                          }}
+                        >
+                          {lead.status}
+                        </span>
+                        <select
+                          value={lead.status}
+                          onChange={(e) => void onStatusChange(lead.id, e.target.value as Lead['status'])}
+                          style={{
+                            height: 30,
+                            borderRadius: 6,
+                            border: '1px solid #D1D5DB',
+                            backgroundColor: '#FFFFFF',
+                            color: '#111827',
+                            padding: '0 8px',
+                            fontSize: 12,
+                          }}
+                        >
+                          {STATUS_OPTIONS.map((status) => (
+                            <option key={status} value={status}>
+                              {status}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td style={baseTableCellStyle}>{formatRelativeTime(lead.created_at)}</td>
+                      <td style={baseTableCellStyle}>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                          <button onClick={() => void onStatusChange(lead.id, 'Contacted')} style={compactButtonStyle}>
+                            Contacted
+                          </button>
+                          <button
+                            onClick={() => void onStatusChange(lead.id, 'Needs Callback')}
+                            style={{ ...compactButtonStyle, backgroundColor: '#FFF7ED', border: '1px solid #FDBA74', color: '#9A3412' }}
+                          >
+                            Needs Callback
+                          </button>
+                          <button onClick={() => void onComplete(lead.id)} style={compactButtonStyle}>
+                            Closed
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <h2 style={{ marginTop: 0, marginBottom: 10, fontSize: 19, fontWeight: 700, color: '#374151' }}>Completed</h2>
+            {completedLeads.length === 0 ? (
+              <div style={{ color: '#6B7280', marginBottom: 8, fontSize: 14 }}>No completed leads.</div>
+            ) : (
+              <div style={sectionCardStyle}>
+                <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                  <thead>
+                    <tr>
+                      <th style={{ ...tableHeaderCellStyle, width: '24%' }}>Name</th>
+                      <th style={{ ...tableHeaderCellStyle, width: '20%' }}>Phone</th>
+                      <th style={{ ...tableHeaderCellStyle, width: '30%' }}>Status</th>
+                      <th style={{ ...tableHeaderCellStyle, width: '13%' }}>Created</th>
+                      <th style={{ ...tableHeaderCellStyle, width: '13%' }}>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {completedLeads.map((lead) => (
+                      <tr key={lead.id}>
+                        <td style={baseTableCellStyle}>{lead.name}</td>
+                        <td style={baseTableCellStyle}>{lead.phone}</td>
+                        <td style={baseTableCellStyle}>
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              minWidth: 108,
+                              padding: '2px 8px',
+                              borderRadius: 999,
+                              fontSize: 12,
+                              fontWeight: 700,
+                              ...statusBadgeStyles[lead.status],
+                            }}
+                          >
+                            {lead.status}
+                          </span>
+                        </td>
+                        <td style={baseTableCellStyle}>{formatRelativeTime(lead.created_at)}</td>
+                        <td style={baseTableCellStyle}>
+                          <button onClick={() => void onReopen(lead.id)} style={compactButtonStyle}>
+                            Reopen
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
         )
       ) : (
-        <form onSubmit={onCreateLead} style={{ display: 'grid', gap: 10, maxWidth: 420 }}>
+        <form onSubmit={onCreateLead} style={{ display: 'grid', gap: 10, maxWidth: 420, ...sectionCardStyle, padding: 16 }}>
           <label>
-            Name
+            <span style={{ fontSize: 13, fontWeight: 600, color: '#374151' }}>Name</span>
             <input
               ref={nameInputRef}
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Unknown"
-              style={{ display: 'block', width: '100%', marginTop: 4 }}
+              style={{
+                display: 'block',
+                width: '100%',
+                marginTop: 6,
+                height: 36,
+                borderRadius: 8,
+                border: '1px solid #D1D5DB',
+                padding: '0 10px',
+                fontSize: 14,
+              }}
             />
           </label>
           <label>
-            Phone
+            <span style={{ fontSize: 13, fontWeight: 600, color: '#374151' }}>Phone</span>
             <input
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="Required"
-              style={{ display: 'block', width: '100%', marginTop: 4 }}
+              style={{
+                display: 'block',
+                width: '100%',
+                marginTop: 6,
+                height: 36,
+                borderRadius: 8,
+                border: '1px solid #D1D5DB',
+                padding: '0 10px',
+                fontSize: 14,
+              }}
             />
           </label>
-          <button type="submit" disabled={submitting}>
+          <button type="submit" disabled={submitting} style={{ ...compactButtonStyle, height: 34, width: 'fit-content' }}>
             {submitting ? 'Saving...' : 'Save Lead'}
           </button>
         </form>
