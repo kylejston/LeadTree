@@ -79,6 +79,7 @@ export default function WebApp() {
   const [name, setName] = React.useState('');
   const [phone, setPhone] = React.useState('');
   const [submitting, setSubmitting] = React.useState(false);
+  const [isCompletedExpanded, setIsCompletedExpanded] = React.useState(false);
   const nameInputRef = React.useRef<HTMLInputElement | null>(null);
 
   React.useEffect(() => {
@@ -318,55 +319,84 @@ export default function WebApp() {
                 </tbody>
               </table>
             </div>
-            <h2 style={{ marginTop: 0, marginBottom: 10, fontSize: 19, fontWeight: 700, color: '#374151' }}>Completed</h2>
-            {completedLeads.length === 0 ? (
-              <div style={{ color: '#6B7280', marginBottom: 8, fontSize: 14 }}>No completed leads.</div>
-            ) : (
-              <div style={sectionCardStyle}>
-                <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                  <thead>
-                    <tr>
-                      <th style={{ ...tableHeaderCellStyle, width: '24%' }}>Name</th>
-                      <th style={{ ...tableHeaderCellStyle, width: '20%' }}>Phone</th>
-                      <th style={{ ...tableHeaderCellStyle, width: '30%' }}>Status</th>
-                      <th style={{ ...tableHeaderCellStyle, width: '13%' }}>Created</th>
-                      <th style={{ ...tableHeaderCellStyle, width: '13%' }}>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {completedLeads.map((lead) => (
-                      <tr key={lead.id}>
-                        <td style={baseTableCellStyle}>{lead.name}</td>
-                        <td style={baseTableCellStyle}>{lead.phone}</td>
-                        <td style={baseTableCellStyle}>
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              minWidth: 108,
-                              padding: '2px 8px',
-                              borderRadius: 999,
-                              fontSize: 12,
-                              fontWeight: 700,
-                              ...statusBadgeStyles[lead.status],
-                            }}
-                          >
-                            {lead.status}
-                          </span>
-                        </td>
-                        <td style={baseTableCellStyle}>{formatRelativeTime(lead.created_at)}</td>
-                        <td style={baseTableCellStyle}>
-                          <button onClick={() => void onReopen(lead.id)} style={compactButtonStyle}>
-                            Reopen
-                          </button>
-                        </td>
+            <div style={{ ...sectionCardStyle, marginTop: 4 }}>
+              <button
+                onClick={() => setIsCompletedExpanded((current) => !current)}
+                aria-expanded={isCompletedExpanded}
+                style={{
+                  width: '100%',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  border: 'none',
+                  borderBottom: isCompletedExpanded ? '1px solid #E5E7EB' : 'none',
+                  backgroundColor: '#F9FAFB',
+                  padding: '12px 14px',
+                  fontSize: 16,
+                  fontWeight: 700,
+                  color: '#374151',
+                  cursor: 'pointer',
+                }}
+              >
+                <span>Completed Leads (Closed)</span>
+                <span style={{ fontSize: 12, color: '#6B7280' }}>{isCompletedExpanded ? 'Hide' : 'Show'}</span>
+              </button>
+              <div
+                style={{
+                  maxHeight: isCompletedExpanded ? 900 : 0,
+                  opacity: isCompletedExpanded ? 1 : 0,
+                  overflow: 'hidden',
+                  transition: 'max-height 180ms ease, opacity 140ms ease',
+                }}
+              >
+                {completedLeads.length === 0 ? (
+                  <div style={{ color: '#6B7280', margin: '12px 14px', fontSize: 14 }}>No completed leads.</div>
+                ) : (
+                  <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                    <thead>
+                      <tr>
+                        <th style={{ ...tableHeaderCellStyle, width: '24%' }}>Name</th>
+                        <th style={{ ...tableHeaderCellStyle, width: '20%' }}>Phone</th>
+                        <th style={{ ...tableHeaderCellStyle, width: '30%' }}>Status</th>
+                        <th style={{ ...tableHeaderCellStyle, width: '13%' }}>Created</th>
+                        <th style={{ ...tableHeaderCellStyle, width: '13%' }}>Action</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {completedLeads.map((lead) => (
+                        <tr key={lead.id}>
+                          <td style={baseTableCellStyle}>{lead.name}</td>
+                          <td style={baseTableCellStyle}>{lead.phone}</td>
+                          <td style={baseTableCellStyle}>
+                            <span
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                minWidth: 108,
+                                padding: '2px 8px',
+                                borderRadius: 999,
+                                fontSize: 12,
+                                fontWeight: 700,
+                                ...statusBadgeStyles[lead.status],
+                              }}
+                            >
+                              {lead.status}
+                            </span>
+                          </td>
+                          <td style={baseTableCellStyle}>{formatRelativeTime(lead.created_at)}</td>
+                          <td style={baseTableCellStyle}>
+                            <button onClick={() => void onReopen(lead.id)} style={compactButtonStyle}>
+                              Reopen
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
               </div>
-            )}
+            </div>
           </>
         )
       ) : (
