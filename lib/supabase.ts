@@ -1,0 +1,1 @@
+export { getSupabaseClient, supabase } from '../shared/supabaseClient';

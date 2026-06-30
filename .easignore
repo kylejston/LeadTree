@@ -1,0 +1,7 @@
+.expo
+web-build
+dist
+dist-check
+dist-check-ios
+ios
+android
