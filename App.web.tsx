@@ -6,6 +6,8 @@ type Lead = {
   name: string;
   phone: string;
   status: 'New' | 'Needs Callback' | 'Contacted' | 'Closed';
+  created_at?: string | null;
+  queue_position?: number | null;
 };
 
 const STATUS_OPTIONS: Lead['status'][] = ['New', 'Needs Callback', 'Contacted', 'Closed'];
@@ -18,6 +20,34 @@ export default function WebApp() {
   const [name, setName] = React.useState('');
   const [phone, setPhone] = React.useState('');
   const [submitting, setSubmitting] = React.useState(false);
+  const nameInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  React.useEffect(() => {
+    if (view === 'add') {
+      nameInputRef.current?.focus();
+    }
+  }, [view]);
+
+  const formatRelativeTime = React.useCallback((value?: string | null) => {
+    if (!value) {
+      return 'Unknown';
+    }
+    const createdMs = new Date(value).getTime();
+    if (!Number.isFinite(createdMs)) {
+      return 'Unknown';
+    }
+    const diffMs = Date.now() - createdMs;
+    const diffMins = Math.max(1, Math.floor(diffMs / 60000));
+    if (diffMins < 60) {
+      return `${diffMins}m ago`;
+    }
+    const diffHours = Math.floor(diffMins / 60);
+    if (diffHours < 24) {
+      return `${diffHours}h ago`;
+    }
+    const diffDays = Math.floor(diffHours / 24);
+    return `${diffDays}d ago`;
+  }, []);
 
   const loadLeads = React.useCallback(async () => {
     setLoading(true);
@@ -30,8 +60,8 @@ export default function WebApp() {
       }
       const rows = ((data ?? []) as Lead[]).sort((a, b) => {
         // Keep same active queue ordering as mobile.
-        const aPos = (a as unknown as { queue_position?: number | null }).queue_position ?? Number.MAX_SAFE_INTEGER;
-        const bPos = (b as unknown as { queue_position?: number | null }).queue_position ?? Number.MAX_SAFE_INTEGER;
+        const aPos = a.queue_position ?? Number.MAX_SAFE_INTEGER;
+        const bPos = b.queue_position ?? Number.MAX_SAFE_INTEGER;
         return aPos - bPos;
       });
       setLeads(rows);
@@ -55,6 +85,15 @@ export default function WebApp() {
 
     setSubmitting(true);
     setMessage('');
+    const optimisticLead: Lead = {
+      id: `local-${Date.now()}`,
+      name: name.trim() || 'Unknown',
+      phone: phone.trim(),
+      status: 'New',
+      created_at: new Date().toISOString(),
+      queue_position: null,
+    };
+    setLeads((prev) => [...prev, optimisticLead]);
     try {
       const payload = {
         name: name.trim() || 'Unknown',
@@ -62,14 +101,17 @@ export default function WebApp() {
       };
       const { error } = await createLead(payload);
       if (error) {
+        setLeads((prev) => prev.filter((lead) => lead.id !== optimisticLead.id));
         setMessage(error.message);
         return;
       }
       setName('');
       setPhone('');
-      setView('queue');
+      nameInputRef.current?.focus();
+      setMessage('Saved. Ready for next lead.');
       await loadLeads();
     } catch (error) {
+      setLeads((prev) => prev.filter((lead) => lead.id !== optimisticLead.id));
       setMessage(error instanceof Error ? error.message : 'Failed to create lead');
     } finally {
       setSubmitting(false);
@@ -78,12 +120,17 @@ export default function WebApp() {
 
   const onStatusChange = async (leadId: string, status: Lead['status']) => {
     setMessage('');
+    const previous = leads;
+    setLeads((current) =>
+      current.map((lead) => (lead.id === leadId ? { ...lead, status } : lead))
+    );
     const { error } = await updateLeadById(leadId, { status });
     if (error) {
+      setLeads(previous);
       setMessage(error.message);
       return;
     }
-    await loadLeads();
+    void loadLeads();
   };
 
   const onComplete = async (leadId: string) => {
@@ -117,6 +164,7 @@ export default function WebApp() {
                 <th style={{ textAlign: 'left', borderBottom: '1px solid #ddd', padding: 8 }}>Name</th>
                 <th style={{ textAlign: 'left', borderBottom: '1px solid #ddd', padding: 8 }}>Phone</th>
                 <th style={{ textAlign: 'left', borderBottom: '1px solid #ddd', padding: 8 }}>Status</th>
+                <th style={{ textAlign: 'left', borderBottom: '1px solid #ddd', padding: 8 }}>Created</th>
                 <th style={{ textAlign: 'left', borderBottom: '1px solid #ddd', padding: 8 }}>Action</th>
               </tr>
             </thead>
@@ -126,6 +174,20 @@ export default function WebApp() {
                   <td style={{ borderBottom: '1px solid #eee', padding: 8 }}>{lead.name}</td>
                   <td style={{ borderBottom: '1px solid #eee', padding: 8 }}>{lead.phone}</td>
                   <td style={{ borderBottom: '1px solid #eee', padding: 8 }}>
+                    <span
+                      style={{
+                        display: 'inline-block',
+                        marginRight: 8,
+                        padding: '2px 8px',
+                        borderRadius: 999,
+                        fontSize: 12,
+                        fontWeight: 700,
+                        backgroundColor: lead.status === 'Needs Callback' ? '#F97316' : '#E5E7EB',
+                        color: lead.status === 'Needs Callback' ? '#FFFFFF' : '#111827',
+                      }}
+                    >
+                      {lead.status}
+                    </span>
                     <select
                       value={lead.status}
                       onChange={(e) => void onStatusChange(lead.id, e.target.value as Lead['status'])}
@@ -137,8 +199,13 @@ export default function WebApp() {
                       ))}
                     </select>
                   </td>
+                  <td style={{ borderBottom: '1px solid #eee', padding: 8 }}>{formatRelativeTime(lead.created_at)}</td>
                   <td style={{ borderBottom: '1px solid #eee', padding: 8 }}>
-                    <button onClick={() => void onComplete(lead.id)}>Complete</button>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <button onClick={() => void onStatusChange(lead.id, 'Contacted')}>Contacted</button>
+                      <button onClick={() => void onStatusChange(lead.id, 'Needs Callback')}>Needs Callback</button>
+                      <button onClick={() => void onComplete(lead.id)}>Closed</button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -150,6 +217,7 @@ export default function WebApp() {
           <label>
             Name
             <input
+              ref={nameInputRef}
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Unknown"
